@@ -6,3 +6,5 @@ function(leech_test name)
 endfunction()
 
 leech_test(protocol_test)
+leech_test(control_test)
+leech_test(reassembler_test)
