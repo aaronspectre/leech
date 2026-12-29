@@ -1,0 +1,5 @@
+build/
+*.ivf
+*.obu
+*.hevc
+*.log

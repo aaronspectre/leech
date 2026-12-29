@@ -1,0 +1,37 @@
+# leech
+
+Streams a Windows gaming PC (**host**) to a Linux PC (**leech**) over wired LAN, aiming for the lowest latency and highest quality the hardware allows.
+
+**Status:** early development. The toolchains and project skeleton work; nothing streams yet. The design and milestones are in [SPEC.md](SPEC.md).
+
+> **Security:** there is no encryption and no authentication beyond an IP allowlist, and the control channel injects keystrokes into the host. Use it only on a LAN you trust, and never forward its ports to the internet.
+
+## Hardware
+
+Built for one setup: an AMD GPU on the host (AMF encoding) and an Intel GPU on the leech (VAAPI decoding). Other vendors are not supported.
+
+## Building
+
+Both programs are built on Linux. On Fedora:
+
+```sh
+sudo dnf install cmake gcc-c++ mingw64-gcc-c++ mingw64-winpthreads-static
+
+# leech and tests
+cmake --preset linux && cmake --build --preset linux && ctest --preset linux
+
+# host.exe, cross-compiled
+cmake --preset windows-mingw && cmake --build --preset windows-mingw
+```
+
+The results are `build/linux/leech/leech` and `build/windows-mingw/host/host.exe`. The host needs an AMD graphics driver installed on Windows.
+
+To check that the leech can decode in hardware, install `libva-utils` and look for `VAProfileAV1Profile0 : VAEntrypointVLD` in the output of `vainfo`.
+
+## Contributing
+
+Read SPEC.md first; its non-goals are deliberate. Sunshine and Moonlight solve the same problem but are GPL-3.0, so code copied or translated from them cannot be accepted here.
+
+## License
+
+[MIT](LICENSE). The AMF headers in `third_party/amf` are MIT-licensed by AMD.

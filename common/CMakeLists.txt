@@ -1,0 +1,3 @@
+# Platform-neutral code, compiled for both targets.
+add_library(common INTERFACE)
+target_include_directories(common INTERFACE ${PROJECT_SOURCE_DIR})

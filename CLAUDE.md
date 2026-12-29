@@ -1,0 +1,57 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+leech streams a Windows gaming PC (**host**, AMD, AMF encode) to a Linux PC (**leech**, Intel, VAAPI decode) over wired LAN. `SPEC.md` is the source of truth: read the relevant section before changing a component, and update it when a measurement or check proves it wrong.
+
+**Current state:** M0 (skeleton and toolchains). Most of what SPEC.md describes does not exist yet. Milestones (SPEC section 12) go in order, and the next one starts only when the current one's "Done when" criteria pass. Update this line when a milestone completes.
+
+## Commands
+
+Everything is built on Linux; the host is cross-compiled with MinGW-w64.
+
+```sh
+cmake --preset linux && cmake --build --preset linux              # leech, tests
+ctest --preset linux                                              # all tests
+ctest --preset linux -R '^protocol_test$'                         # one test
+cmake --preset windows-mingw && cmake --build --preset windows-mingw   # host.exe
+```
+
+Output goes to `build/<preset>/`. There is no linter or formatter configured.
+
+Changes to `common/` must build under both presets, since it is compiled for both targets.
+
+To add a test, create `tests/foo_test.cpp` with a `main()` that uses `CHECK` from `tests/check.h`, and add `leech_test(foo_test)` to `tests/CMakeLists.txt`. Do not use `assert`: the presets build with `NDEBUG`.
+
+## Architecture
+
+Two programs share one wire protocol, `common/protocol.h`. TCP carries control and input; UDP on the same port number carries video and audio.
+
+- `host/` (Windows only): Desktop Duplication -> GPU colour conversion -> AMF encoder -> UDP. WASAPI loopback -> UDP. TCP -> `SendInput`.
+- `leech/` (Linux only): UDP -> reassembly -> libavcodec/VAAPI -> DMA-BUF -> EGL -> swap. UDP -> ring buffer -> PipeWire. SDL3 keyboard -> TCP.
+- `common/`: platform-neutral code (protocol, packetizer, reassembler, clock, logging).
+
+The top-level `CMakeLists.txt` picks `host/` or `leech/` + `tests/` from the target platform.
+
+Changing the layout or meaning of anything on the wire requires bumping `proto::kVersion`; mismatched versions are rejected in `HELLO`.
+
+## Rules that shape the code
+
+From SPEC section 5; these override convenience:
+
+- Frames never leave the GPU: no readbacks, no `av_hwframe_transfer_data`, no software colour conversion.
+- Threads block on events: no sleep-polling, no busy-waiting.
+- Never queue frames: the newest frame wins at every stage.
+- Every pipeline stage is timestamped (T0-T7, SPEC section 10) from the milestone that adds it.
+- A new dependency needs a written reason in the commit message.
+- Refresh rate, NIC speed, VRR and HDR support are runtime settings, never hard-coded.
+- Check AMF property names against `third_party/amf/public/include`, not from memory. Those headers are vendored unmodified.
+
+## Testing the host
+
+The host needs real Windows with an AMD GPU; Wine has neither Desktop Duplication nor AMF, so on Linux it can only be compiled. Say so when a host change has not been run. A process started over SSH is outside the desktop session and Desktop Duplication fails there, so run it through the scheduled task in SPEC section 11.
+
+## Open source constraints
+
+- The project is MIT. Sunshine and Moonlight are the reference implementations but are GPL-3.0: read them for understanding, never copy or translate their code.
+- Vendored code keeps its licence file and a README with the source and version.
