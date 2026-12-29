@@ -4,24 +4,34 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 leech streams a Windows gaming PC (**host**, AMD, AMF encode) to a Linux PC (**leech**, Intel, VAAPI decode) over wired LAN. `SPEC.md` is the source of truth: read the relevant section before changing a component, and update it when a measurement or check proves it wrong.
 
-**Current state:** M0 (skeleton and toolchains). Most of what SPEC.md describes does not exist yet. Milestones (SPEC section 12) go in order, and the next one starts only when the current one's "Done when" criteria pass. Update this line when a milestone completes.
+**Current state:** M1 is done and M2 works for AV1, both tested against `stub_sender`. No Windows machine is available, so `host/` is still a stub and has never been run. SPEC section 12 lists the checks left open; they must pass before M3. Milestones go in order otherwise, each starting only when the previous one's "Done when" criteria pass. Update this paragraph when that changes.
 
 ## Commands
 
 Everything is built on Linux; the host is cross-compiled with MinGW-w64.
 
 ```sh
-cmake --preset linux && cmake --build --preset linux              # leech, tests
+cmake --preset linux && cmake --build --preset linux              # leech, stub_sender, tests
 ctest --preset linux                                              # all tests
-ctest --preset linux -R '^protocol_test$'                         # one test
+ctest --preset linux -R '^reassembler_test$'                      # one test
 cmake --preset windows-mingw && cmake --build --preset windows-mingw   # host.exe
 ```
 
-Output goes to `build/<preset>/`. There is no linter or formatter configured.
+Output goes to `build/<preset>/`. There is no linter or formatter configured. System packages are listed in README.md.
+
+To run the leech against a recorded clip:
+
+```sh
+tools/make_test_clips.sh clips 60 5                          # once; *.ivf is git-ignored
+tools/simulate.sh --headless 8 clips/av1_10.ivf              # hidden display, 8 seconds
+tools/simulate.sh --headless 8 clips/av1_10.ivf --drop-every 5000   # with packet loss
+```
+
+Use `--headless` for automated checks. Without it, `simulate.sh` takes over the user's screen. `PORT`, `HZ` and `LEECH_ARGS` are environment overrides; set a different `PORT` to run several at once. Take latency numbers from a run that has the machine to itself.
 
 Changes to `common/` must build under both presets, since it is compiled for both targets.
 
-To add a test, create `tests/foo_test.cpp` with a `main()` that uses `CHECK` from `tests/check.h`, and add `leech_test(foo_test)` to `tests/CMakeLists.txt`. Do not use `assert`: the presets build with `NDEBUG`.
+To add a test, create `tests/foo_test.cpp` with a `main()` that uses `CHECK` from `tests/check.h`, and add `leech_test(foo_test)` to `tests/CMakeLists.txt`. Do not use `assert`: the presets build with `NDEBUG`. `render_test_*` checks decoded colours on the real GPU and is reported as skipped, not failed, where hardware decoding is unavailable.
 
 ## Architecture
 
@@ -30,6 +40,9 @@ Two programs share one wire protocol, `common/protocol.h`. TCP carries control a
 - `host/` (Windows only): Desktop Duplication -> GPU colour conversion -> AMF encoder -> UDP. WASAPI loopback -> UDP. TCP -> `SendInput`.
 - `leech/` (Linux only): UDP -> reassembly -> libavcodec/VAAPI -> DMA-BUF -> EGL -> swap. UDP -> ring buffer -> PipeWire. SDL3 keyboard -> TCP.
 - `common/`: platform-neutral code (protocol, packetizer, reassembler, clock, logging).
+- `tools/stub_sender/`: plays the host's part of the protocol with a pre-encoded clip. It cannot encode, so it answers `REQUEST_IDR` by restarting the clip.
+
+Inside the leech, the network thread (`receiver.cpp`) reassembles and decodes, then publishes to `FrameMailbox`, which holds only the newest frame. The main thread (`main.cpp`) sleeps in `SDL_WaitEvent` until an SDL user event says the mailbox is no longer empty, then draws with `Renderer`. Decoding must happen on the GPU that draws the window, so `Decoder` gets its device path from `Renderer::render_node()`.
 
 The top-level `CMakeLists.txt` picks `host/` or `leech/` + `tests/` from the target platform.
 

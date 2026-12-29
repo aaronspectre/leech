@@ -169,9 +169,10 @@ struct MediaHeader {
 
 Video rules:
 
-- One encoded frame = one `frame_id`, split into `packet_count` packets, sent back to back.
+- One encoded frame = one `frame_id`, split into `packet_count` packets, sent back to back. Every packet except the last carries exactly 1400 payload bytes.
 - The leech reassembles by `frame_id`. A frame is complete when all packets have arrived.
 - If a frame with a higher `frame_id` completes while an older one is still incomplete, the older one is lost: discard it, send `REQUEST_IDR`, and decode nothing until a keyframe arrives. Keep showing the last good frame.
+- While no keyframe arrives, `REQUEST_IDR` is repeated every 100 ms, because the keyframe can be lost too.
 - Duplicate and stale packets are dropped silently.
 
 Audio rules:
@@ -319,6 +320,7 @@ Per-frame timestamps, all in microseconds on a monotonic clock:
 
 **On Linux only (no Windows needed):** `common/`, the unit tests, the whole leech, and `stub_sender`.
 
+- `tools/make_test_clips.sh` makes the clips and `tools/simulate.sh` runs `stub_sender` and the leech together.
 - `stub_sender` reads a pre-encoded AV1 clip (IVF container, trivial to parse) or HEVC clip (Annex B) and streams it over the real protocol at a fixed frame rate, including the control handshake.
 - Make test clips at 2560x1440 with no frame reordering and a single keyframe at the start, using the system `ffmpeg` (the Intel iGPU can hardware-encode AV1, or use a software encoder).
 
@@ -337,6 +339,11 @@ The scheduled task matters: a process started directly from an SSH session is no
 **First check on the leech before anything else:** run `vainfo` and confirm AV1 Profile 0 and HEVC Main10 decode entrypoints are listed. Fedora's stock Intel driver package has been reported to lack AV1 hardware decode; if they are missing, install `intel-media-driver` from RPM Fusion.
 
 ## 12. Milestones
+
+**Order change, 2026-12-29:** no Windows machine is available for now, so M1 and M2 go ahead against `stub_sender`. The checks this leaves open must pass before M3 starts:
+
+- M0: `host.exe` runs on the Windows machine and prints the AMF runtime version.
+- M0 and M2: HEVC decoding on the leech (section 14 lists what is missing).
 
 **M0 - Skeleton and toolchains**
 - Repo layout, CMake presets, MinGW toolchain file, vendored AMF headers.
