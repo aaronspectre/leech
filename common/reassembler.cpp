@@ -38,8 +38,8 @@ const Reassembler::Frame* Reassembler::push(std::span<const uint8_t> datagram, u
     slot->seen[header.packet_index] = true;
     if (header.packet_index == header.packet_count - 1) {
         slot->size = offset + header.payload_len;
-        slot->host_latency_us = header.host_latency_us;
     }
+    if (header.packet_index == 0) slot->host_latency_us = header.host_latency_us;
     return ++slot->received == slot->packet_count ? complete(*slot, header, now_us) : nullptr;
 }
 

@@ -37,9 +37,9 @@ tools/make_test_clips.sh clips          # needs ffmpeg with SVT-AV1
 tools/simulate.sh clips/av1_10.ivf      # fullscreen; Ctrl+Alt+Shift+Q quits
 ```
 
-It beeps once a second, and prints latency figures and every key the host would receive. Add `--drop-every 5000` to see it recover from packet loss.
+It beeps once a second, shows latency figures on screen, and prints them along with every key the host would receive. Add `--drop-every 5000` to see it recover from packet loss.
 
-While it runs, every key goes to the host, including Super and Alt+Tab. These stay local, all with Ctrl+Alt+Shift: **Q** quits, **S** starts or stops the statistics, **G** gives the keyboard back to your desktop or takes it again.
+While it runs, every key goes to the host, including Super and Alt+Tab. These stay local, all with Ctrl+Alt+Shift: **Q** quits, **S** shows or hides the statistics on screen, **G** gives the keyboard back to your desktop or takes it again.
 
 ## Contributing
 

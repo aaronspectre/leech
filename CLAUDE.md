@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 leech streams a Windows gaming PC (**host**, AMD, AMF encode) to a Linux PC (**leech**, Intel, VAAPI decode) over wired LAN. `SPEC.md` is the source of truth: read the relevant section before changing a component, and update it when a measurement or check proves it wrong.
 
-**Current state:** M1 is done, and M2 (AV1 only) and the leech's half of M5 and M6 work, all tested against `stub_sender`. No Windows machine is available, so `host/` is still a stub and has never been run. SPEC section 12 lists the checks left open; they must pass before M3. Milestones go in order otherwise, each starting only when the previous one's "Done when" criteria pass. Update this paragraph when that changes.
+**Current state:** M1 is done, and M2 (AV1 only) and the leech's half of M4 (clock sync, overlay), M5 and M6 work, all tested against `stub_sender`. No Windows machine is available, so `host/` is still a stub and has never been run. SPEC section 12 lists the checks left open; they must pass before M3. Milestones go in order otherwise, each starting only when the previous one's "Done when" criteria pass. Update this paragraph when that changes.
 
 ## Commands
 
@@ -45,7 +45,7 @@ Two programs share one wire protocol, `common/protocol.h`. TCP carries control a
 - `host/` (Windows only): Desktop Duplication -> GPU colour conversion -> AMF encoder -> UDP. WASAPI loopback -> UDP. TCP -> `SendInput`.
 - `leech/` (Linux only): UDP -> reassembly -> libavcodec/VAAPI -> DMA-BUF -> EGL -> swap. UDP -> `AudioBuffer` -> PipeWire. SDL3 keyboard -> `KeyForwarder` -> TCP.
 - `common/`: platform-neutral code (protocol, packetizer, reassembler, clock, logging).
-- `tools/stub_sender/`: plays the host's part of the protocol with a pre-encoded clip. It cannot encode, so it answers `REQUEST_IDR` by restarting the clip.
+- `tools/stub_sender/`: plays the host's part of the protocol with a pre-encoded clip. It cannot encode, so it answers `REQUEST_IDR` by restarting the clip. Its clock is deliberately an hour ahead of the leech's, so any mistake in clock synchronization shows up as absurd latency.
 
 Inside the leech, the network thread (`receiver.cpp`) reassembles and decodes, then publishes to `FrameMailbox`, which holds only the newest frame. The main thread (`main.cpp`) sleeps in `SDL_WaitEvent` until an SDL user event says the mailbox is no longer empty, then draws with `Renderer`. Decoding must happen on the GPU that draws the window, so `Decoder` gets its device path from `Renderer::render_node()`.
 

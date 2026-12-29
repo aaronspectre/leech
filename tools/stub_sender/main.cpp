@@ -29,6 +29,10 @@
 
 namespace {
 
+// The real host's clock has nothing to do with the leech's, so neither has
+// this one: it is an hour ahead. Everything sent as host time includes it.
+constexpr uint64_t kClockAheadUs = 3'600'000'000;
+
 constexpr const char* kUsage =
     "usage: stub_sender <clip.ivf|clip.hevc> [--leech-ip 127.0.0.1] [--port 47800]\n"
     "                   [--fps <n>] [--drop-every <n>] [--audio beep|tone|off] [--audio-ppm <n>]\n"
@@ -139,7 +143,7 @@ private:
                     return disconnect("refused");
                 }
             } else if (const auto ping = message->as<proto::Ping>()) {
-                send_all(connection_, proto::encode(proto::Pong{ping->leech_time_us, now_us()}));
+                send_all(connection_, proto::encode(proto::Pong{ping->leech_time_us, now_us() + kClockAheadUs}));
             } else if (const auto key = message->as<proto::Key>()) {
                 const uint16_t usage = key->usage;
                 log_line("key {:#04x} {}", usage, key->down ? "down" : "up");
@@ -241,10 +245,11 @@ private:
         }
     }
 
-    void send_packet(const proto::MediaHeader& header, std::span<const uint8_t> payload) {
+    void send_packet(proto::MediaHeader header, std::span<const uint8_t> payload) {
         if (options_.drop_every && ++packets_ % options_.drop_every == 0) return;
+        header.capture_ts_us += kClockAheadUs;
         iovec parts[2] = {
-            {const_cast<proto::MediaHeader*>(&header), sizeof(header)},
+            {&header, sizeof(header)},
             {const_cast<uint8_t*>(payload.data()), payload.size()},
         };
         msghdr message{};

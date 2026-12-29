@@ -57,7 +57,11 @@ void Receiver::run() {
             reassembler.require_keyframe();
             return;
         }
-        const FrameTiming timing{frame->first_packet_us, frame->last_packet_us, now_us()};
+        const FrameTiming timing{.captured_us = frame->capture_ts_us,
+                                 .host_latency_us = frame->host_latency_us,
+                                 .first_packet_us = frame->first_packet_us,
+                                 .last_packet_us = frame->last_packet_us,
+                                 .decoded_us = now_us()};
         if (mailbox_.publish({std::move(drm), timing})) callbacks_.on_frame();
     };
 

@@ -13,6 +13,7 @@
 #include "check.h"
 #include "common/reassembler.h"
 #include "leech/decoder.h"
+#include "leech/overlay.h"
 #include "leech/renderer.h"
 #include "tools/stub_sender/clip.h"
 
@@ -79,6 +80,27 @@ int main(int argc, char** argv) {
         CHECK(decoded);
         CHECK(renderer->set_frame(std::move(decoded)));
     }
+    renderer->draw(kWidth, kHeight);
+
+    // The overlay must not disturb the picture around it, now or in the next frame.
+    Overlay overlay;
+    overlay.set_text("L\n-");
+    overlay.draw(kWidth, kHeight);
+    // At 1440p a font pixel is 3x3; the panel starts 4 of them from the edges
+    // and has 3 of padding. L is a vertical bar with a foot.
+    const auto font_pixel = [](int x, int y) { return std::array{(4 + 3 + x) * 3 + 1, (4 + 3 + y) * 3 + 1}; };
+    constexpr Rgb kInk{255, 255, 255}, kPanelOnRed{89, 0, 0};
+    const auto check_ink = [&](int x, int y, const Rgb& expected) {
+        const auto [px, py] = font_pixel(x, y);
+        CHECK(matches(px, py, expected));
+    };
+    check_ink(0, 0, kInk);
+    check_ink(4, 6, kInk);
+    check_ink(4, 0, kPanelOnRed);
+    check_ink(2, 9 + 3, kInk);
+    check_ink(2, 9 + 2, kPanelOnRed);
+    CHECK(matches(6, 6, kBars[0]));
+    CHECK(matches(100, 40, kBars[0]));
     renderer->draw(kWidth, kHeight);
 
     bool ok = true;

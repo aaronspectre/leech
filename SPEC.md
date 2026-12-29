@@ -148,7 +148,8 @@ Rules:
 - All stream settings come from the leech in `HELLO`. The host is the authority and replies with what it actually set up.
 - One leech at a time. A new connection replaces the old one.
 - On TCP disconnect or `BYE`, the host stops streaming and releases all held keys.
-- The leech sends `PING` once per second. Clock offset is taken from the sample with the lowest round-trip time: `offset = host_time - (leech_send_time + rtt / 2)`.
+- The leech sends `PING` once per second. Clock offset is taken from the sample with the lowest round-trip time among the last 8: `offset = host_time - (leech_send_time + rtt / 2)`. Older samples do not count because the clocks drift apart, by up to 0.1 ms per second.
+- If nothing arrives from the host for 5 seconds, the leech ends the session. A host that lost power never closes the connection.
 
 ### 7.2 Media packets (UDP)
 
@@ -279,14 +280,14 @@ Initialise AMF on the same D3D11 device and feed it D3D11 surfaces directly. Set
 - Fragment shader converts YUV to RGB using the matrix and range from `HELLO_ACK`.
 - Swap interval 0. On Wayland this behaves as a mailbox: the latest frame is shown at the next refresh and frames never queue.
 - If several frames are decoded between two swaps, draw only the newest.
-- Stats overlay (toggle with the hotkey below): a tiny built-in bitmap font drawn as quads. No text library.
+- Stats overlay (toggle with the hotkey below): a tiny built-in bitmap font, drawn into a small texture once a second and shown as one quad. No text library.
 
 ### 9.5 Keyboard
 
 - `SDL_SetWindowKeyboardGrab` so system shortcuts (Super, Alt+Tab) reach the host. GNOME asks for permission once.
 - SDL scancodes are already USB HID usages; send them unchanged in `KEY`. Ignore key-repeat events (the host generates its own repeats from a held key only if needed; do not forward repeats).
 - Send `KEY_RESET` on focus loss and when the grab is released.
-- Local hotkeys, never forwarded: `Ctrl+Alt+Shift+Q` quit, `Ctrl+Alt+Shift+S` stats overlay, `Ctrl+Alt+Shift+G` toggle grab. While the grab is off, no keys are forwarded. Until the overlay exists, `S` toggles the stats line on stdout.
+- Local hotkeys, never forwarded: `Ctrl+Alt+Shift+Q` quit, `Ctrl+Alt+Shift+S` stats overlay, `Ctrl+Alt+Shift+G` toggle grab. While the grab is off, no keys are forwarded.
 
 ### 9.6 Audio
 
@@ -311,8 +312,8 @@ Per-frame timestamps, all in microseconds on a monotonic clock:
 | T7 buffer swap returned | leech |
 
 - T0 travels in `capture_ts_us`; `T3 - T0` travels in `host_latency_us`. The host logs T0-T3 itself.
-- The leech converts host time with the `PING`/`PONG` offset and reports: host time, network time, reassembly time, decode time, render time, total.
-- Output: one stats line per second on stdout (p50, p99, max, frames, lost frames, IDR requests, bitrate) and the same numbers in the overlay.
+- The leech converts host time with the `PING`/`PONG` offset and reports these stages, which add up to the total: host (T0 until the first packet is sent), network (until T4), reassembly (until T5, so it includes the time the host takes to send the rest), decode (until T6), render (until T7).
+- Output: one stats line per second on stdout (p50, p99, max, frames, lost frames, IDR requests, bitrate) and the same numbers in the overlay. `--stats` turns on the stdout line and starts with the overlay shown.
 - Targets to start from (replace with measured numbers): host capture-to-socket under 6 ms, leech first-packet-to-decoded under 5 ms, decoded-to-swap under 2 ms.
 - Glass-to-glass check: show a millisecond counter on the host and photograph both monitors side by side with a fast shutter.
 
@@ -340,12 +341,12 @@ The scheduled task matters: a process started directly from an SSH session is no
 
 ## 12. Milestones
 
-**Order change, 2026-12-29:** no Windows machine is available for now, so M1, M2 and the leech's half of M5 and M6 go ahead against `stub_sender`. The checks this leaves open must pass before M3 starts:
+**Order change, 2026-12-29:** no Windows machine is available for now, so M1, M2 and the leech's half of M4, M5 and M6 go ahead against `stub_sender`. The checks this leaves open must pass before M3 starts:
 
 - M0: `host.exe` runs on the Windows machine and prints the AMF runtime version.
 - M0 and M2: HEVC decoding on the leech (section 14 lists what is missing).
 
-M5 and M6 are complete only once their host half exists and their own criteria pass.
+M4, M5 and M6 are complete only once their host half exists and their own criteria pass.
 
 **M0 - Skeleton and toolchains**
 - Repo layout, CMake presets, MinGW toolchain file, vendored AMF headers.

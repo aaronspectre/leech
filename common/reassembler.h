@@ -20,7 +20,7 @@ public:
         uint32_t frame_id;
         bool keyframe;
         uint64_t capture_ts_us;
-        uint32_t host_latency_us;  // from the frame's last packet
+        uint32_t host_latency_us;  // from the frame's first packet
         uint64_t first_packet_us;
         uint64_t last_packet_us;
     };

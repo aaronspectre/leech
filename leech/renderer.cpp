@@ -12,6 +12,7 @@ extern "C" {
 #include <vector>
 
 #include "common/log.h"
+#include "leech/gl_program.h"
 
 namespace {
 
@@ -51,34 +52,6 @@ bool has_extension(const char* list, std::string_view name) {
     return false;
 }
 
-GLuint compile(GLenum type, const char* source) {
-    const GLuint shader = glCreateShader(type);
-    glShaderSource(shader, 1, &source, nullptr);
-    glCompileShader(shader);
-    GLint ok = 0;
-    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-    if (!ok) {
-        char message[1024] = "";
-        glGetShaderInfoLog(shader, sizeof(message), nullptr, message);
-        throw std::runtime_error(std::string("shader does not compile: ") + message);
-    }
-    return shader;
-}
-
-GLuint link_program() {
-    const GLuint program = glCreateProgram();
-    for (const GLuint shader : {compile(GL_VERTEX_SHADER, kVertexShader),
-                                compile(GL_FRAGMENT_SHADER, kFragmentShader)}) {
-        glAttachShader(program, shader);
-        glDeleteShader(shader);
-    }
-    glLinkProgram(program);
-    GLint ok = 0;
-    glGetProgramiv(program, GL_LINK_STATUS, &ok);
-    if (!ok) throw std::runtime_error("shader program does not link");
-    return program;
-}
-
 }  // namespace
 
 Renderer::Renderer()
@@ -97,7 +70,7 @@ Renderer::Renderer()
         }
     }
 
-    program_ = link_program();
+    program_ = make_program(kVertexShader, kFragmentShader);
     to_rgb_ = glGetUniformLocation(program_, "to_rgb");
     offset_ = glGetUniformLocation(program_, "offset");
     sample_scale_ = glGetUniformLocation(program_, "sample_scale");
@@ -160,6 +133,7 @@ void Renderer::set_format(int bit_depth, proto::ColorMatrix matrix, bool full_ra
         0, -2 * kb * (1 - kb) / kg * chroma_gain, 2 * (1 - kb) * chroma_gain,
         2 * (1 - kr) * chroma_gain, -2 * kr * (1 - kr) / kg * chroma_gain, 0,
     };
+    glUseProgram(program_);
     glUniformMatrix3fv(to_rgb_, 1, GL_FALSE, to_rgb);
     glUniform3fv(offset_, 1, offset);
     // P010 keeps its 10 bits at the top of a 16-bit sample.
@@ -211,6 +185,7 @@ bool Renderer::set_frame(AVFramePtr frame) {
             image_target_texture_(GL_TEXTURE_2D, images[i]);
         }
         // Chroma samples sit on even luma columns, not between columns as GL assumes.
+        glUseProgram(program_);
         glUniform1f(chroma_shift_, 0.5f / static_cast<float>(width));
     } else {
         log_line("cannot import a decoded frame: EGL error {:#x}", eglGetError());
@@ -233,6 +208,7 @@ void Renderer::draw(int target_width, int target_height) {
     const int width = static_cast<int>(static_cast<float>(frame_->width) * scale + 0.5f);
     const int height = static_cast<int>(static_cast<float>(frame_->height) * scale + 0.5f);
     glViewport((target_width - width) / 2, (target_height - height) / 2, width, height);
+    glUseProgram(program_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 
     glDeleteSync(frame_read_);

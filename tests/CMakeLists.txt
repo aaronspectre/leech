@@ -10,9 +10,12 @@ leech_test(control_test)
 leech_test(reassembler_test)
 
 leech_test(audio_buffer_test)
+leech_test(clock_sync_test)
 leech_test(keyboard_test)
+leech_test(stats_test)
 target_link_libraries(audio_buffer_test PRIVATE leech_core)
 target_link_libraries(keyboard_test PRIVATE leech_core)
+target_link_libraries(stats_test PRIVATE leech_core)
 
 # Decodes and draws a clip of known colours on the real GPU. Skipped where the
 # GPU, its driver or FFmpeg's encoder cannot do it.

@@ -18,6 +18,7 @@
 #include "leech/decoder.h"
 #include "leech/frame_mailbox.h"
 #include "leech/keyboard.h"
+#include "leech/overlay.h"
 #include "leech/receiver.h"
 #include "leech/renderer.h"
 #include "leech/stats.h"
@@ -28,9 +29,11 @@ constexpr const char* kUsage =
     "usage: leech --host <addr> [--port 47800] [--codec av1|hevc] [--bit-depth 10|8]\n"
     "             [--fps 0] [--bitrate-mbps 150] [--stats]\n"
     "\n"
+    "--stats prints statistics once a second and starts with them on screen.\n"
+    "\n"
     "All keys go to the host except Ctrl+Alt+Shift with:\n"
     "  Q  quit\n"
-    "  S  start or stop printing statistics\n"
+    "  S  show or hide statistics on screen\n"
     "  G  give the keyboard back to this machine, or take it again\n";
 
 constexpr int kReceiveBuffer = 4 << 20;
@@ -127,10 +130,11 @@ public:
         }
     }
 
-    void present(Renderer& renderer) {
+    void present(Renderer& renderer, Overlay* overlay) {
         int width = 0, height = 0;
         SDL_GetWindowSizeInPixels(window_.get(), &width, &height);
         renderer.draw(width, height);
+        if (overlay) overlay->draw(width, height);
         SDL_GL_SwapWindow(window_.get());
     }
 
@@ -190,6 +194,7 @@ void run(const Options& options) {
     const Sdl sdl;
     Window window;
     Renderer renderer;
+    Overlay overlay;
 
     // Bind before HELLO, so the first keyframe has somewhere to go.
     Fd udp = udp_socket();
@@ -231,7 +236,7 @@ void run(const Options& options) {
     window.grab_keyboard(true);
 
     Stats stats(now_us());
-    bool print_stats = options.stats;
+    bool show_overlay = options.stats;
     for (;;) {
         SDL_Event event;
         if (!SDL_WaitEvent(&event)) fail_sdl("cannot wait for events");
@@ -247,7 +252,10 @@ void run(const Options& options) {
                 case SDL_EVENT_KEY_UP:
                     switch (keyboard.handle(event.key)) {
                         case Hotkey::Quit: return;
-                        case Hotkey::ToggleStats: print_stats = !print_stats; break;
+                        case Hotkey::ToggleStats:
+                            show_overlay = !show_overlay;
+                            redraw = true;
+                            break;
                         case Hotkey::ToggleGrab:
                             keyboard.set_active(!keyboard.active());
                             window.grab_keyboard(keyboard.active());
@@ -262,15 +270,15 @@ void run(const Options& options) {
         std::optional<DecodedFrame> frame = mailbox.take();
         if (frame && !renderer.set_frame(std::move(frame->drm))) frame.reset();
         if (!frame && !redraw) continue;
-        window.present(renderer);
+        window.present(renderer, show_overlay ? &overlay : nullptr);
 
         if (frame) {
             const uint64_t swapped_us = now_us();
-            stats.add(frame->timing, swapped_us);
-            const std::string line =
-                stats.report(counters, mailbox.superseded(), audio.status(), swapped_us);
-            if (print_stats && !line.empty()) {
-                std::puts(line.c_str());
+            stats.add(frame->timing, swapped_us, control.clock_offset_us());
+            const auto report = stats.report(counters, mailbox.superseded(), audio.status(), swapped_us);
+            if (report) overlay.set_text(report->table());
+            if (report && options.stats) {
+                std::puts(report->line().c_str());
                 std::fflush(stdout);
             }
         }

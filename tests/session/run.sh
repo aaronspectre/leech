@@ -43,4 +43,5 @@ else
         --format s16 --rate 48000 --channels 2 "$out/recording.wav" || true
     wait $leech || true
     python3 -I "$here/check_audio.py" "$out/recording.wav" "$out/stats"
+    python3 -I "$here/check_stats.py" "$out/stats"
 fi
