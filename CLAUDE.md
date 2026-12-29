@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 leech streams a Windows gaming PC (**host**, AMD, AMF encode) to a Linux PC (**leech**, Intel, VAAPI decode) over wired LAN. `SPEC.md` is the source of truth: read the relevant section before changing a component, and update it when a measurement or check proves it wrong.
 
-**Current state:** M1 is done, and M2 (AV1 only) and the leech's half of M4 (clock sync, overlay), M5 and M6 work, all tested against `stub_sender`. No Windows machine is available, so `host/` is still a stub and has never been run. SPEC section 12 lists the checks left open; they must pass before M3. Milestones go in order otherwise, each starting only when the previous one's "Done when" criteria pass. Update this paragraph when that changes.
+**Current state:** M1 and M2 are done, and the leech's half of M4 (clock sync, overlay), M5 and M6 works, all tested against `stub_sender`. `host/` is still a stub and has never been run: running it on Windows is the last open check of M0 and the next step, before M3. HEVC is deferred to M7, so use AV1. Milestones go in order otherwise, each starting only when the previous one's "Done when" criteria pass. Update this paragraph when that changes.
 
 ## Commands
 

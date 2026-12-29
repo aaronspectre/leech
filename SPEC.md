@@ -66,7 +66,7 @@ Treat these as settled. Change one only if a measurement from section 10 says so
 | Language | C++20 on both sides, CMake | D3D11, AMF, FFmpeg, SDL3 are native C/C++; one shared protocol header |
 | Capture | DXGI Desktop Duplication | Low latency, frames arrive as D3D11 textures |
 | Encoder API | AMF SDK called directly, no FFmpeg on the host | One less layer, full control of encoder settings |
-| Codec | AV1 by default, HEVC selectable | Both ends support both; pick by measured latency |
+| Codec | AV1; HEVC deferred to M7 | The leech cannot decode HEVC with Fedora's packages (section 14). M7 compares the two by measured latency |
 | Pixel format | 4:2:0, 10-bit (8-bit selectable) | AMD hardware encoding has no 4:4:4 mode as far as is known |
 | Resolution | Native 2560x1440, no scaling | Both monitors match |
 | Rate control | CBR, 150 Mbps default | Bandwidth is free on LAN; sweep in M7 |
@@ -224,7 +224,7 @@ Initialise AMF on the same D3D11 device and feed it D3D11 surfaces directly. Set
 | Bit depth | 10 or 8 as negotiated |
 
 - Force a keyframe on the next submitted surface after `REQUEST_IDR`, after a new `HELLO`, and after any capture or device recovery.
-- AV1 and HEVC share one code path behind a small interface so the codec is a runtime switch.
+- AV1 and HEVC share one code path behind a small interface so the codec is a runtime switch. Only AV1 is implemented until M7.
 
 ### 8.5 Sending
 
@@ -337,16 +337,17 @@ Then each iteration is: cross-compile, `scp` the exe, start and stop the schedul
 
 The scheduled task matters: a process started directly from an SSH session is not in the interactive desktop session and Desktop Duplication fails there.
 
-**First check on the leech before anything else:** run `vainfo` and confirm AV1 Profile 0 and HEVC Main10 decode entrypoints are listed. Fedora's stock Intel driver package has been reported to lack AV1 hardware decode; if they are missing, install `intel-media-driver` from RPM Fusion.
+**First check on the leech before anything else:** run `vainfo` and confirm that an AV1 Profile 0 decode entrypoint is listed. HEVC Main10 is needed only from M7 on; section 14 lists what it takes.
 
 ## 12. Milestones
 
-**Order change, 2026-12-29:** no Windows machine is available for now, so M1, M2 and the leech's half of M4, M5 and M6 go ahead against `stub_sender`. The checks this leaves open must pass before M3 starts:
+**Order change, 2026-12-29:** no Windows machine is available for now, so M1, M2 and the leech's half of M4, M5 and M6 go ahead against `stub_sender`. The check this leaves open must pass before M3 starts:
 
 - M0: `host.exe` runs on the Windows machine and prints the AMF runtime version.
-- M0 and M2: HEVC decoding on the leech (section 14 lists what is missing).
 
 M4, M5 and M6 are complete only once their host half exists and their own criteria pass.
+
+**HEVC deferred, 2026-12-29:** M0 to M6 need AV1 only. HEVC comes in at M7, for the comparison there. The leech and `stub_sender` already have untested HEVC support, and the protocol keeps its codec field.
 
 **M0 - Skeleton and toolchains**
 - Repo layout, CMake presets, MinGW toolchain file, vendored AMF headers.
@@ -358,10 +359,10 @@ M4, M5 and M6 are complete only once their host half exists and their own criter
 
 **M2 - Leech video against the stub**
 - `stub_sender`, UDP receive, VAAPI decode, DMA-BUF import, EGL render, fullscreen, per-second stats line (T4-T7).
-- Done when: a 1440p AV1 clip and a 1440p HEVC clip, 8-bit and 10-bit, play at their frame rate with correct colours; killing packets in the stub triggers `REQUEST_IDR` and recovery; code review confirms no CPU copy of frame data.
+- Done when: 1440p AV1 clips, 8-bit and 10-bit, play at their frame rate with correct colours; killing packets in the stub triggers `REQUEST_IDR` and recovery; code review confirms no CPU copy of frame data.
 
 **M3 - Host capture and encode to file**
-- Desktop Duplication, GPU copy, GPU colour conversion, AMF AV1 and HEVC, output written to an IVF / Annex B file, T0-T2 logged.
+- Desktop Duplication, GPU copy, GPU colour conversion, AMF AV1, output written to an IVF file, T0-T2 logged.
 - Done when: the recorded file plays correctly on the leech through `stub_sender`; access-lost recovery survives a resolution change and a UAC prompt; no CPU readback.
 
 **M4 - End-to-end video**
@@ -388,7 +389,7 @@ M4, M5 and M6 are complete only once their host half exists and their own criter
 ## 13. Tuning checklist (M7)
 
 - Bitrate sweep: 100, 150, 200, 250, 300 Mbps. Pick the lowest where the image is visually transparent; more only adds send time.
-- AV1 vs HEVC: compare encode + decode latency at the chosen bitrate.
+- AV1 vs HEVC: compare encode + decode latency at the chosen bitrate. First get HEVC decoding on the leech (section 14), check it with `stub_sender`, and add HEVC to the host encoder.
 - 10-bit vs 8-bit: compare latency and visible banding.
 - AMF usage modes and pre-analysis: latency vs quality.
 - Stream FPS = monitor refresh rate.
