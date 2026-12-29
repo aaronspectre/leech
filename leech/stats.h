@@ -6,6 +6,8 @@
 #include <string>
 #include <vector>
 
+#include "leech/audio_buffer.h"
+
 struct FrameTiming {
     uint64_t first_packet_us;  // T4
     uint64_t last_packet_us;   // T5
@@ -28,11 +30,13 @@ public:
 
     // Once a second has passed, returns that interval's line and starts a new
     // interval; otherwise returns an empty string.
-    std::string report(const StreamCounters& counters, uint64_t superseded, uint64_t now_us);
+    std::string report(const StreamCounters& counters, uint64_t superseded,
+                       const AudioBuffer::Status& audio, uint64_t now_us);
 
 private:
     struct Totals {
         uint64_t bytes = 0, lost = 0, skipped = 0, idr_requests = 0, superseded = 0;
+        uint64_t audio_lost = 0, audio_underruns = 0;
     };
 
     uint64_t interval_start_us_;

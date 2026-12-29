@@ -32,9 +32,9 @@ void ControlChannel::start(std::function<void(std::string)> on_closed) {
     thread_ = std::thread([this, on_closed = std::move(on_closed)] { run(on_closed); });
 }
 
-void ControlChannel::send_empty(proto::MsgType type) {
+void ControlChannel::send_bytes(std::span<const uint8_t> bytes) {
     const std::lock_guard lock(send_mutex_);
-    send_all(socket_, proto::encode_empty(type));
+    send_all(socket_, bytes);
 }
 
 void ControlChannel::run(const std::function<void(std::string)>& on_closed) {

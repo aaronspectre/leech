@@ -9,6 +9,11 @@ leech_test(protocol_test)
 leech_test(control_test)
 leech_test(reassembler_test)
 
+leech_test(audio_buffer_test)
+leech_test(keyboard_test)
+target_link_libraries(audio_buffer_test PRIVATE leech_core)
+target_link_libraries(keyboard_test PRIVATE leech_core)
+
 # Decodes and draws a clip of known colours on the real GPU. Skipped where the
 # GPU, its driver or FFmpeg's encoder cannot do it.
 find_program(FFMPEG ffmpeg)
@@ -25,5 +30,13 @@ if(FFMPEG)
     set_tests_properties(render_test_${depth} PROPERTIES
       FIXTURES_REQUIRED bars_${depth} SKIP_RETURN_CODE 77
       ENVIRONMENT "SDL_VIDEODRIVER=offscreen")
+  endforeach()
+
+  # The whole leech with a real compositor and PipeWire, hidden from the user.
+  foreach(mode keys audio)
+    add_test(NAME session_${mode}
+      COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/session/run.sh ${CMAKE_BINARY_DIR} ${CMAKE_CURRENT_BINARY_DIR}/bars_10.ivf ${mode})
+    set_tests_properties(session_${mode} PROPERTIES
+      FIXTURES_REQUIRED bars_10 SKIP_RETURN_CODE 77 TIMEOUT 60)
   endforeach()
 endif()

@@ -26,21 +26,24 @@ void Stats::add(const FrameTiming& t, uint64_t swapped_us) {
     total_.push_back(static_cast<uint32_t>(swapped_us - t.first_packet_us));
 }
 
-std::string Stats::report(const StreamCounters& counters, uint64_t superseded, uint64_t now_us) {
+std::string Stats::report(const StreamCounters& counters, uint64_t superseded,
+                          const AudioBuffer::Status& audio, uint64_t now_us) {
     const uint64_t elapsed_us = now_us - interval_start_us_;
     if (elapsed_us < 1'000'000) return {};
     const double seconds = static_cast<double>(elapsed_us) / 1e6;
     const Totals now{counters.bytes, counters.lost, counters.skipped, counters.idr_requests,
-                     superseded};
+                     superseded,     audio.lost,    audio.underruns};
 
     const double fps = static_cast<double>(total_.size()) / seconds;
     const double mbps = static_cast<double>(now.bytes - previous_.bytes) * 8 / 1e6 / seconds;
     const std::string line = std::format(
         "{:.1f} fps  {:.1f} Mbps  lost {}  skipped {}  superseded {}  idr {}  | ms p50/p99/max  "
-        "reassembly {}  decode {}  render {}  total {}",
+        "reassembly {}  decode {}  render {}  total {}  | audio {:.1f} ms  lost {}  underruns {}",
         fps, mbps, now.lost - previous_.lost, now.skipped - previous_.skipped,
         now.superseded - previous_.superseded, now.idr_requests - previous_.idr_requests,
-        summarize(reassembly_), summarize(decode_), summarize(render_), summarize(total_));
+        summarize(reassembly_), summarize(decode_), summarize(render_), summarize(total_),
+        audio.level_ms, now.audio_lost - previous_.audio_lost,
+        now.audio_underruns - previous_.audio_underruns);
 
     previous_ = now;
     interval_start_us_ = now_us;

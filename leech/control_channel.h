@@ -20,10 +20,15 @@ public:
     // Starts the receive thread. on_closed runs on it, once, if the host ends the session.
     void start(std::function<void(std::string reason)> on_closed);
 
-    // Safe from any thread. A failure surfaces through on_closed.
-    void send_empty(proto::MsgType type);
+    // Both are safe from any thread. A failure surfaces through on_closed.
+    template <class T>
+    void send(const T& payload) {
+        send_bytes(proto::encode(payload));
+    }
+    void send_empty(proto::MsgType type) { send_bytes(proto::encode_empty(type)); }
 
 private:
+    void send_bytes(std::span<const uint8_t> bytes);
     void run(const std::function<void(std::string)>& on_closed);
     std::optional<proto::Message> receive();
 

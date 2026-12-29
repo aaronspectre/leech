@@ -12,13 +12,15 @@
 #include "common/reassembler.h"
 
 Receiver::Receiver(Fd udp, in_addr host, Decoder& decoder, ControlChannel& control,
-                   FrameMailbox& mailbox, StreamCounters& counters, Callbacks callbacks)
+                   FrameMailbox& mailbox, AudioBuffer& audio, StreamCounters& counters,
+                   Callbacks callbacks)
     : udp_(std::move(udp)),
       stop_(eventfd(0, EFD_CLOEXEC)),
       host_(host),
       decoder_(decoder),
       control_(control),
       mailbox_(mailbox),
+      audio_(audio),
       counters_(counters),
       callbacks_(std::move(callbacks)) {
     if (!stop_) throw std::system_error(errno, std::generic_category(), "eventfd");
@@ -43,6 +45,7 @@ void Receiver::run() {
 
     const auto handle_packet = [&](size_t size) {
         counters_.bytes += size;
+        if (audio_.push({packet.data(), size})) return;
         const auto* frame = reassembler.push({packet.data(), size}, now_us());
         counters_.lost = reassembler.lost_frames();
         counters_.skipped = reassembler.skipped_frames();

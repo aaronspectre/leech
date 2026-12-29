@@ -19,7 +19,7 @@ else()
   find_package(Threads REQUIRED)
   find_package(PkgConfig REQUIRED)
   pkg_check_modules(AVCODEC REQUIRED IMPORTED_TARGET libavcodec libavutil)
-  pkg_check_modules(LEECH_DEPS REQUIRED IMPORTED_TARGET sdl3 libva libdrm egl glesv2)
+  pkg_check_modules(LEECH_DEPS REQUIRED IMPORTED_TARGET sdl3 libva libdrm egl glesv2 libpipewire-0.3)
 
   add_subdirectory(leech)
   add_subdirectory(tools/stub_sender)

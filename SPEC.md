@@ -177,7 +177,7 @@ Video rules:
 
 Audio rules:
 
-- Raw PCM, 48 kHz, stereo, format as announced in `HELLO_ACK`, 5 ms (240 sample frames) per packet.
+- Raw PCM, 48 kHz, interleaved stereo, signed 16-bit, 5 ms (240 sample frames) per packet. A wider format would not fit in one packet, so the host converts from the 32-bit float that WASAPI delivers. `HELLO_ACK` says whether there is audio at all.
 - A lost audio packet is replaced with silence. No retransmission.
 
 ## 8. Host (Windows)
@@ -286,12 +286,12 @@ Initialise AMF on the same D3D11 device and feed it D3D11 surfaces directly. Set
 - `SDL_SetWindowKeyboardGrab` so system shortcuts (Super, Alt+Tab) reach the host. GNOME asks for permission once.
 - SDL scancodes are already USB HID usages; send them unchanged in `KEY`. Ignore key-repeat events (the host generates its own repeats from a held key only if needed; do not forward repeats).
 - Send `KEY_RESET` on focus loss and when the grab is released.
-- Local hotkeys, never forwarded: `Ctrl+Alt+Shift+Q` quit, `Ctrl+Alt+Shift+S` stats overlay, `Ctrl+Alt+Shift+G` toggle grab.
+- Local hotkeys, never forwarded: `Ctrl+Alt+Shift+Q` quit, `Ctrl+Alt+Shift+S` stats overlay, `Ctrl+Alt+Shift+G` toggle grab. While the grab is off, no keys are forwarded. Until the overlay exists, `S` toggles the stats line on stdout.
 
 ### 9.6 Audio
 
 - PipeWire `pw_stream`, 48 kHz stereo, small quantum.
-- Ring buffer target of 10-20 ms. The two machines' audio clocks drift, so correct for it: when the buffer level stays above or below target, drop or duplicate a few samples (or apply slight resampling).
+- Ring buffer target of 15 ms, more if the audio graph runs with a large quantum. The two machines' audio clocks drift, so the leech steers PipeWire's adaptive resampler (`pw_stream_set_rate`) by the buffer level.
 
 ## 10. Instrumentation
 
@@ -340,10 +340,12 @@ The scheduled task matters: a process started directly from an SSH session is no
 
 ## 12. Milestones
 
-**Order change, 2026-12-29:** no Windows machine is available for now, so M1 and M2 go ahead against `stub_sender`. The checks this leaves open must pass before M3 starts:
+**Order change, 2026-12-29:** no Windows machine is available for now, so M1, M2 and the leech's half of M5 and M6 go ahead against `stub_sender`. The checks this leaves open must pass before M3 starts:
 
 - M0: `host.exe` runs on the Windows machine and prints the AMF runtime version.
 - M0 and M2: HEVC decoding on the leech (section 14 lists what is missing).
+
+M5 and M6 are complete only once their host half exists and their own criteria pass.
 
 **M0 - Skeleton and toolchains**
 - Repo layout, CMake presets, MinGW toolchain file, vendored AMF headers.
@@ -401,7 +403,7 @@ The scheduled task matters: a process started directly from an SSH session is no
 - That AMF hardware encoding is still 4:2:0 only on this driver. If 4:4:4 encode exists, raise it with the user; the Intel decoder supports HEVC 4:4:4.
 - AMF bitrate ceiling for AV1 and HEVC at 1440p on this card.
 - WASAPI loopback in event-driven mode on the installed Windows version.
-- GNOME's behaviour for keyboard grab (permission prompt) and swap interval 0.
+- GNOME Shell's permission prompt for the keyboard grab. Mutter alone honours the grab for Super and Alt+Tab, and does not block at swap interval 0.
 - The exact API for raising GPU scheduling priority.
 
 **Checked on the leech, 2026-12-29:**

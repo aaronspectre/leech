@@ -5,6 +5,7 @@
 #include <string>
 #include <thread>
 
+#include "leech/audio_buffer.h"
 #include "leech/control_channel.h"
 #include "leech/decoder.h"
 #include "leech/frame_mailbox.h"
@@ -20,7 +21,7 @@ public:
 
     // Takes packets only from host. Everything passed by reference must outlive this.
     Receiver(Fd udp, in_addr host, Decoder& decoder, ControlChannel& control, FrameMailbox& mailbox,
-             StreamCounters& counters, Callbacks callbacks);
+             AudioBuffer& audio, StreamCounters& counters, Callbacks callbacks);
     ~Receiver();
 
 private:
@@ -32,6 +33,7 @@ private:
     Decoder& decoder_;
     ControlChannel& control_;
     FrameMailbox& mailbox_;
+    AudioBuffer& audio_;
     StreamCounters& counters_;
     Callbacks callbacks_;
     std::thread thread_;

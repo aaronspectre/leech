@@ -12,9 +12,12 @@
 
 #include "common/clock.h"
 #include "common/log.h"
+#include "leech/audio_buffer.h"
+#include "leech/audio_output.h"
 #include "leech/control_channel.h"
 #include "leech/decoder.h"
 #include "leech/frame_mailbox.h"
+#include "leech/keyboard.h"
 #include "leech/receiver.h"
 #include "leech/renderer.h"
 #include "leech/stats.h"
@@ -25,7 +28,10 @@ constexpr const char* kUsage =
     "usage: leech --host <addr> [--port 47800] [--codec av1|hevc] [--bit-depth 10|8]\n"
     "             [--fps 0] [--bitrate-mbps 150] [--stats]\n"
     "\n"
-    "Ctrl+Alt+Shift+Q quits.\n";
+    "All keys go to the host except Ctrl+Alt+Shift with:\n"
+    "  Q  quit\n"
+    "  S  start or stop printing statistics\n"
+    "  G  give the keyboard back to this machine, or take it again\n";
 
 constexpr int kReceiveBuffer = 4 << 20;
 
@@ -88,6 +94,8 @@ struct Sdl {
         SDL_SetHint(SDL_HINT_VIDEO_FORCE_EGL, "1");
         // libdecor draws window borders, which fullscreen has none of, and loads GTK to do it.
         SDL_SetHint(SDL_HINT_VIDEO_WAYLAND_ALLOW_LIBDECOR, "0");
+        // Otherwise SDL minimizes a grabbed fullscreen window on Alt+Tab.
+        SDL_SetHint(SDL_HINT_ALLOW_ALT_TAB_WHILE_GRABBED, "0");
         if (!SDL_Init(SDL_INIT_VIDEO)) fail_sdl("cannot start SDL");
     }
     ~Sdl() { SDL_Quit(); }
@@ -110,6 +118,13 @@ public:
         // Never wait for vblank: the compositor shows the newest frame.
         if (!SDL_GL_SetSwapInterval(0)) log_line("cannot disable vsync: {}", SDL_GetError());
         SDL_HideCursor();
+    }
+
+    // Takes system shortcuts such as Super and Alt+Tab away from the desktop.
+    void grab_keyboard(bool grab) {
+        if (!SDL_SetWindowKeyboardGrab(window_.get(), grab)) {
+            log_line("cannot grab the keyboard: {}", SDL_GetError());
+        }
     }
 
     void present(Renderer& renderer) {
@@ -153,11 +168,20 @@ private:
     std::optional<std::string> stop_reason_;
 };
 
-bool is_quit(const SDL_Event& event) {
-    if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED) return true;
-    return event.type == SDL_EVENT_KEY_DOWN && event.key.scancode == SDL_SCANCODE_Q &&
-           (event.key.mod & SDL_KMOD_CTRL) && (event.key.mod & SDL_KMOD_ALT) &&
-           (event.key.mod & SDL_KMOD_SHIFT);
+// Audio is not worth ending the session for.
+std::unique_ptr<AudioOutput> open_audio(const proto::HelloAck& stream, AudioBuffer& buffer) {
+    if (stream.audio_format == proto::SampleFormat::None) return nullptr;
+    if (stream.audio_format != proto::SampleFormat::S16 || stream.audio_rate != proto::kAudioRate ||
+        stream.audio_channels != proto::kAudioChannels) {
+        log_line("no sound: the host's audio format is not supported");
+        return nullptr;
+    }
+    try {
+        return std::make_unique<AudioOutput>(buffer);
+    } catch (const std::exception& error) {
+        log_line("no sound: {}", error.what());
+        return nullptr;
+    }
 }
 
 void run(const Options& options) {
@@ -180,6 +204,7 @@ void run(const Options& options) {
     // Destroyed in reverse order: the threads go before what they use.
     MainLoopSignals signals;
     FrameMailbox mailbox;
+    AudioBuffer audio;
     StreamCounters counters;
     ControlChannel control(host, {
         .version = proto::kVersion,
@@ -195,20 +220,42 @@ void run(const Options& options) {
     renderer.set_format(stream.bit_depth, stream.matrix, stream.full_range);
 
     Decoder decoder(stream.codec, stream.bit_depth, renderer.render_node());
+    const auto audio_output = open_audio(stream, audio);
     control.start([&](std::string reason) { signals.stop(std::move(reason)); });
-    Receiver receiver(std::move(udp), host.sin_addr, decoder, control, mailbox, counters,
+    Receiver receiver(std::move(udp), host.sin_addr, decoder, control, mailbox, audio, counters,
                       {.on_frame = [&] { signals.wake(); },
                        .on_fatal_error = [&](std::string reason) { signals.stop(std::move(reason)); }});
 
+    KeyForwarder keyboard({.key = [&](const proto::Key& key) { control.send(key); },
+                           .reset = [&] { control.send_empty(proto::MsgType::KeyReset); }});
+    window.grab_keyboard(true);
+
     Stats stats(now_us());
+    bool print_stats = options.stats;
     for (;;) {
         SDL_Event event;
         if (!SDL_WaitEvent(&event)) fail_sdl("cannot wait for events");
         bool redraw = false;
         do {
-            if (is_quit(event)) return;
-            redraw |= event.type == SDL_EVENT_WINDOW_EXPOSED ||
-                      event.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED;
+            switch (event.type) {
+                case SDL_EVENT_QUIT:
+                case SDL_EVENT_WINDOW_CLOSE_REQUESTED: return;
+                case SDL_EVENT_WINDOW_EXPOSED:
+                case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED: redraw = true; break;
+                case SDL_EVENT_WINDOW_FOCUS_LOST: keyboard.release_all(); break;
+                case SDL_EVENT_KEY_DOWN:
+                case SDL_EVENT_KEY_UP:
+                    switch (keyboard.handle(event.key)) {
+                        case Hotkey::Quit: return;
+                        case Hotkey::ToggleStats: print_stats = !print_stats; break;
+                        case Hotkey::ToggleGrab:
+                            keyboard.set_active(!keyboard.active());
+                            window.grab_keyboard(keyboard.active());
+                            break;
+                        case Hotkey::None: break;
+                    }
+                    break;
+            }
         } while (SDL_PollEvent(&event));
         if (const auto reason = signals.stop_reason()) throw std::runtime_error(*reason);
 
@@ -217,11 +264,12 @@ void run(const Options& options) {
         if (!frame && !redraw) continue;
         window.present(renderer);
 
-        if (frame && options.stats) {
+        if (frame) {
             const uint64_t swapped_us = now_us();
             stats.add(frame->timing, swapped_us);
-            const std::string line = stats.report(counters, mailbox.superseded(), swapped_us);
-            if (!line.empty()) {
+            const std::string line =
+                stats.report(counters, mailbox.superseded(), audio.status(), swapped_us);
+            if (print_stats && !line.empty()) {
                 std::puts(line.c_str());
                 std::fflush(stdout);
             }

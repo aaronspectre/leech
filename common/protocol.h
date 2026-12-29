@@ -19,12 +19,18 @@ inline constexpr uint16_t kMaxPacketsPerFrame = 8192;
 
 enum class Stream : uint8_t { Video = 1, Audio = 2 };
 enum class Codec : uint8_t { Av1 = 1, Hevc = 2 };
-enum class SampleFormat : uint8_t { None = 0, S16 = 1, F32 = 2 };
+// 5 ms of stereo in any wider format would not fit in one packet.
+enum class SampleFormat : uint8_t { None = 0, S16 = 1 };
 
 // Values are the ITU-T H.273 matrix coefficients codes.
 enum class ColorMatrix : uint8_t { Bt709 = 1, Bt601 = 6, Bt2020 = 9 };
 
 inline constexpr uint8_t kFlagKeyframe = 1u << 0;
+
+// Audio is always interleaved stereo at this rate, one packet per 5 ms.
+inline constexpr uint32_t kAudioRate = 48000;
+inline constexpr uint8_t kAudioChannels = 2;
+inline constexpr size_t kAudioFramesPerPacket = 240;
 
 enum class MsgType : uint8_t {
     Hello = 1,

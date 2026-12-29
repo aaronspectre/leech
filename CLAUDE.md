@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 leech streams a Windows gaming PC (**host**, AMD, AMF encode) to a Linux PC (**leech**, Intel, VAAPI decode) over wired LAN. `SPEC.md` is the source of truth: read the relevant section before changing a component, and update it when a measurement or check proves it wrong.
 
-**Current state:** M1 is done and M2 works for AV1, both tested against `stub_sender`. No Windows machine is available, so `host/` is still a stub and has never been run. SPEC section 12 lists the checks left open; they must pass before M3. Milestones go in order otherwise, each starting only when the previous one's "Done when" criteria pass. Update this paragraph when that changes.
+**Current state:** M1 is done, and M2 (AV1 only) and the leech's half of M5 and M6 work, all tested against `stub_sender`. No Windows machine is available, so `host/` is still a stub and has never been run. SPEC section 12 lists the checks left open; they must pass before M3. Milestones go in order otherwise, each starting only when the previous one's "Done when" criteria pass. Update this paragraph when that changes.
 
 ## Commands
 
@@ -27,22 +27,29 @@ tools/simulate.sh --headless 8 clips/av1_10.ivf              # hidden display, 8
 tools/simulate.sh --headless 8 clips/av1_10.ivf --drop-every 5000   # with packet loss
 ```
 
-Use `--headless` for automated checks. Without it, `simulate.sh` takes over the user's screen. `PORT`, `HZ` and `LEECH_ARGS` are environment overrides; set a different `PORT` to run several at once. Take latency numbers from a run that has the machine to itself.
+Use `--headless` for automated checks. Without it, `simulate.sh` takes over the user's screen, keyboard and speakers. `PORT`, `HZ` and `LEECH_ARGS` are environment overrides; set a different `PORT` to run several at once. Take latency numbers from a run that has the machine to itself.
 
 Changes to `common/` must build under both presets, since it is compiled for both targets.
 
-To add a test, create `tests/foo_test.cpp` with a `main()` that uses `CHECK` from `tests/check.h`, and add `leech_test(foo_test)` to `tests/CMakeLists.txt`. Do not use `assert`: the presets build with `NDEBUG`. `render_test_*` checks decoded colours on the real GPU and is reported as skipped, not failed, where hardware decoding is unavailable.
+To add a test, create `tests/foo_test.cpp` with a `main()` that uses `CHECK` from `tests/check.h`, and add `leech_test(foo_test)` to `tests/CMakeLists.txt`. Do not use `assert`: the presets build with `NDEBUG`.
+
+These tests use real system components, and are reported as skipped, not failed, where those are missing:
+
+- `render_test_*` checks decoded colours on the GPU.
+- `session_keys` and `session_audio` run the whole leech with a real mutter and PipeWire inside `tools/hidden_session/run.sh`, then compare the keys received and the sound recorded. Use that script to try anything else that needs a display or sound card without disturbing the user.
 
 ## Architecture
 
 Two programs share one wire protocol, `common/protocol.h`. TCP carries control and input; UDP on the same port number carries video and audio.
 
 - `host/` (Windows only): Desktop Duplication -> GPU colour conversion -> AMF encoder -> UDP. WASAPI loopback -> UDP. TCP -> `SendInput`.
-- `leech/` (Linux only): UDP -> reassembly -> libavcodec/VAAPI -> DMA-BUF -> EGL -> swap. UDP -> ring buffer -> PipeWire. SDL3 keyboard -> TCP.
+- `leech/` (Linux only): UDP -> reassembly -> libavcodec/VAAPI -> DMA-BUF -> EGL -> swap. UDP -> `AudioBuffer` -> PipeWire. SDL3 keyboard -> `KeyForwarder` -> TCP.
 - `common/`: platform-neutral code (protocol, packetizer, reassembler, clock, logging).
 - `tools/stub_sender/`: plays the host's part of the protocol with a pre-encoded clip. It cannot encode, so it answers `REQUEST_IDR` by restarting the clip.
 
 Inside the leech, the network thread (`receiver.cpp`) reassembles and decodes, then publishes to `FrameMailbox`, which holds only the newest frame. The main thread (`main.cpp`) sleeps in `SDL_WaitEvent` until an SDL user event says the mailbox is no longer empty, then draws with `Renderer`. Decoding must happen on the GPU that draws the window, so `Decoder` gets its device path from `Renderer::render_node()`.
+
+Audio packets arrive on the same socket, so the network thread also fills `AudioBuffer`; PipeWire's realtime thread drains it and must never lock, allocate or log. `AudioBuffer` and `KeyForwarder` hold the logic and know nothing of PipeWire or the window, which keeps them unit-testable.
 
 The top-level `CMakeLists.txt` picks `host/` or `leech/` + `tests/` from the target platform.
 
